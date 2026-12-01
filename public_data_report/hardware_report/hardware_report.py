@@ -1,7 +1,7 @@
 import json
 import logging
 from collections import defaultdict
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Dict, Tuple, List, Any
 
 import click
@@ -299,6 +299,29 @@ def exclude_unreported_cpu_speed(
     return {**transformed, "cpu_speed": reported}, sum(reported.values())
 
 
+# Flash has no Glean source, so from this week has_flash is written as an empty list.
+FIRST_WEEK_WITHOUT_FLASH = date(2027, 2, 1)
+
+
+def drop_flash(
+    week: date, percentages: Dict[str, Dict[str, float]]
+) -> Dict[str, Dict[str, float]]:
+    """Empty the has_flash dimension from FIRST_WEEK_WITHOUT_FLASH.
+
+    Earlier weeks keep their Flash figures, and other dimensions are unchanged.
+
+    Args:
+        week: The week's first day, a Monday.
+        percentages: Each dimension's share per value, from collapse_buckets.
+
+    Returns:
+        The percentages, with has_flash empty from FIRST_WEEK_WITHOUT_FLASH.
+    """
+    if week < FIRST_WEEK_WITHOUT_FLASH:
+        return percentages
+    return {**percentages, "has_flash": {}}
+
+
 def collapse_buckets(aggregated_data, count_threshold, sample_count, dimension_totals=None):
     """Group keys that have less than count_threshold into an "Other" bucket.
 
@@ -501,6 +524,7 @@ def main(date_from, input_bq_table, output_bq_table, gcs_bucket, gcs_path, past_
             client_count,
             dimension_totals={"cpu_speed": cpu_speed_client_count},
         )
+        percentages = drop_flash(batch_date_from, percentages)
 
         # convert to bigquery row format
         for dimension in percentages:

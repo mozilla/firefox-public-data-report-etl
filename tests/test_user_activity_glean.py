@@ -1,0 +1,327 @@
+"""Unit tests for the user_activity_glean export."""
+
+from decimal import Decimal
+from typing import Any
+from unittest import mock
+
+import pytest
+from click.testing import CliRunner
+
+from public_data_report.cli import entry_point
+from public_data_report.user_activity_glean.user_activity_glean import (
+    build_files,
+    find_errors,
+    find_missing_countries,
+    find_missing_glean_weeks,
+    find_worldwide_errors,
+    get_user_activity_metrics,
+    get_web_usage_metrics,
+)
+
+COUNTRY_LIST = (
+    "public_data_report.user_activity_glean.user_activity_glean"
+    ".USER_ACITVITY_COUNTRY_LIST"
+)
+
+# Ratios are powers of two, so the * 100 in the export gives exact floats.
+TOP_LOCALES = [
+    {"locale": "en-US", "ratio": 0.5},
+    {"locale": "fr", "ratio": 0.00390625},
+]
+
+
+def legacy_row(**overrides: Any) -> dict[str, Any]:
+    """Build a legacy week's row, as the view returns it.
+
+    Args:
+        **overrides: Columns to change from the defaults.
+
+    Returns:
+        The row, keyed by column name.
+    """
+    row = {
+        "date": "2026-09-28",
+        "source": "legacy",
+        "country_name": "Canada",
+        "mau": 5000,
+        "dau": 1500,
+        "mau_desktop": 3000,
+        "mau_mobile": 2000,
+        "avg_hours_usage_daily": Decimal("4.5"),
+        "intensity": 0.75,
+        "new_profile_rate": 0.0625,
+        "latest_version_ratio": 0.75,
+        "top_addons": [{"addon_name": "uBlock Origin", "ratio": 0.125}],
+        "has_addon_ratio": 0.25,
+        "top_locales": TOP_LOCALES,
+    }
+    row.update(overrides)
+    return row
+
+
+def glean_row(**overrides: Any) -> dict[str, Any]:
+    """Build a Glean week's row, as the view returns it.
+
+    The six figures not computed from Glean are NULL, or empty for top_addons.
+
+    Args:
+        **overrides: Columns to change from the defaults.
+
+    Returns:
+        The row, keyed by column name.
+    """
+    row = {
+        "date": "2026-10-05",
+        "source": "glean",
+        "country_name": "Canada",
+        "mau": 5000,
+        "dau": 1500,
+        "mau_desktop": 3000,
+        "mau_mobile": 2000,
+        "avg_hours_usage_daily": None,
+        "intensity": None,
+        "new_profile_rate": None,
+        "latest_version_ratio": None,
+        "top_addons": [],
+        "has_addon_ratio": None,
+        "top_locales": TOP_LOCALES,
+    }
+    row.update(overrides)
+    return row
+
+
+def week_rows(weeks: list[str], source: str) -> list[dict[str, str]]:
+    """Build one row per week, with only the keys the week check reads.
+
+    Args:
+        weeks: Mondays, as YYYY-MM-DD strings.
+        source: The rows' source, "legacy" or "glean".
+
+    Returns:
+        The rows.
+    """
+    return [{"date": week, "source": source} for week in weeks]
+
+
+def country_rows(week: str, countries: list[str]) -> list[dict[str, str]]:
+    """Build one row per country, with only the keys the country check reads.
+
+    Args:
+        week: The Monday, as a YYYY-MM-DD string.
+        countries: Country names.
+
+    Returns:
+        The rows.
+    """
+    return [{"date": week, "country_name": country} for country in countries]
+
+
+def test_command_is_registered() -> None:
+    """user_activity_glean runs through cli.py, as the Airflow task runs it."""
+    result = CliRunner().invoke(entry_point, ["user_activity_glean", "--help"])
+
+    assert result.exit_code == 0
+
+
+def test_legacy_user_activity_metrics() -> None:
+    """A legacy week writes today's figures, with DAU next to MAU."""
+    assert get_user_activity_metrics(legacy_row()) == {
+        "avg_intensity": 0.75,
+        "MAU": 5000,
+        "DAU": 1500,
+        "avg_daily_usage(hours)": 4.5,
+        "pct_new_user": 6.25,
+        "pct_latest_version": 75.0,
+    }
+
+
+def test_glean_user_activity_metrics() -> None:
+    """A Glean week writes only MAU and DAU, leaving out the NULL figures."""
+    assert get_user_activity_metrics(glean_row()) == {"MAU": 5000, "DAU": 1500}
+
+
+def test_legacy_row_without_dau() -> None:
+    """A legacy week whose dau is still NULL is written without DAU."""
+    assert "DAU" not in get_user_activity_metrics(legacy_row(dau=None))
+
+
+def test_glean_mau_below_threshold_hidden_with_dau() -> None:
+    """A Glean mau below MAU_THRESHOLD is left out, and its DAU with it."""
+    assert get_user_activity_metrics(glean_row(mau=999, dau=300)) == {}
+
+
+def test_glean_mau_at_threshold_shown() -> None:
+    """A Glean mau equal to MAU_THRESHOLD is written."""
+    assert get_user_activity_metrics(glean_row(mau=1000, dau=300)) == {
+        "MAU": 1000,
+        "DAU": 300,
+    }
+
+
+def test_legacy_mau_below_threshold_kept() -> None:
+    """A legacy mau below MAU_THRESHOLD stays as published."""
+    metrics = get_user_activity_metrics(legacy_row(mau=999, dau=300))
+
+    assert metrics["MAU"] == 999
+    assert metrics["DAU"] == 300
+
+
+def test_legacy_web_usage_metrics() -> None:
+    """A legacy week writes today's figures, keeping a locale under the cutoff."""
+    assert get_web_usage_metrics(legacy_row()) == {
+        "locale": {"en-US": 50.0, "fr": 0.390625},
+        "top10addons": {"uBlock Origin": 12.5},
+        "pct_addon": 25.0,
+    }
+
+
+def test_glean_web_usage_metrics() -> None:
+    """A Glean week leaves out a locale under the cutoff and pct_addon, and writes an
+    empty top10addons, since ensemble-transposer reads a table metric on every week."""
+    assert get_web_usage_metrics(glean_row()) == {
+        "locale": {"en-US": 50.0},
+        "top10addons": {},
+    }
+
+
+def test_build_files_groups_by_country() -> None:
+    """Each file is keyed by country name, with one entry per week in row order."""
+    rows = [legacy_row(), glean_row()]
+
+    user_activity, web_usage = build_files(rows)
+
+    assert [entry["date"] for entry in user_activity["Canada"]] == [
+        "2026-09-28",
+        "2026-10-05",
+    ]
+    assert [entry["date"] for entry in web_usage["Canada"]] == [
+        "2026-09-28",
+        "2026-10-05",
+    ]
+    assert user_activity["Canada"][1]["metrics"] == {"MAU": 5000, "DAU": 1500}
+
+
+def test_complete_glean_worldwide_passes() -> None:
+    """A complete Glean Worldwide row passes."""
+    assert find_worldwide_errors([glean_row(country_name="Worldwide")]) == []
+
+
+@pytest.mark.parametrize(
+    "overrides, problem",
+    [
+        ({"top_locales": []}, "empty top_locales"),
+        ({"mau": None}, "no mau"),
+        ({"dau": None}, "no dau"),
+        ({"mau_desktop": 0}, "mau_desktop missing or 0"),
+        ({"mau_mobile": 0}, "mau_mobile missing or 0"),
+    ],
+)
+def test_incomplete_glean_worldwide_fails(
+    overrides: dict[str, Any], problem: str
+) -> None:
+    """A Glean Worldwide row with a missing figure fails, naming the week.
+
+    Args:
+        overrides: The columns that make the row incomplete.
+        problem: The message the check gives for them.
+    """
+    row = glean_row(country_name="Worldwide", **overrides)
+
+    assert find_worldwide_errors([row]) == [f"Worldwide on 2026-10-05: {problem}"]
+
+
+def test_worldwide_check_reads_glean_worldwide_only() -> None:
+    """This check reads only Glean Worldwide rows."""
+    rows = [
+        legacy_row(country_name="Worldwide", top_locales=[], dau=None),
+        glean_row(top_locales=[], dau=None),
+    ]
+
+    assert find_worldwide_errors(rows) == []
+
+
+def test_no_glean_weeks_pass() -> None:
+    """A view with only legacy weeks passes the week check."""
+    assert find_missing_glean_weeks(week_rows(["2026-09-28"], "legacy")) == []
+
+
+def test_unbroken_glean_weeks_pass() -> None:
+    """Glean weeks every Monday from the boundary pass."""
+    rows = week_rows(["2026-09-21", "2026-09-28"], "legacy") + week_rows(
+        ["2026-10-05", "2026-10-12", "2026-10-19"], "glean"
+    )
+
+    assert find_missing_glean_weeks(rows) == []
+
+
+def test_missing_middle_glean_week_fails() -> None:
+    """A Glean Monday missing between two written weeks fails."""
+    rows = week_rows(["2026-09-28"], "legacy") + week_rows(
+        ["2026-10-05", "2026-10-19"], "glean"
+    )
+
+    assert find_missing_glean_weeks(rows) == ["2026-10-12"]
+
+
+def test_missing_boundary_glean_week_fails() -> None:
+    """A missing first Glean week, right after the last legacy week, fails."""
+    rows = week_rows(["2026-09-28"], "legacy") + week_rows(
+        ["2026-10-12", "2026-10-19"], "glean"
+    )
+
+    assert find_missing_glean_weeks(rows) == ["2026-10-05"]
+
+
+def test_missing_legacy_weeks_pass() -> None:
+    """Legacy Mondays the legacy table skipped, such as 2025-04-14 and 2025-12-29,
+    pass."""
+    rows = week_rows(
+        ["2025-04-07", "2025-04-21", "2025-12-22", "2026-01-05", "2026-09-28"],
+        "legacy",
+    ) + week_rows(["2026-10-05"], "glean")
+
+    assert find_missing_glean_weeks(rows) == []
+
+
+@mock.patch(COUNTRY_LIST, ["Worldwide", "Canada", "Bouvet Island"])
+def test_week_missing_listed_country_fails() -> None:
+    """A week missing an allowlisted country fails, naming the week and country."""
+    rows = country_rows("2026-09-28", ["Worldwide"]) + country_rows(
+        "2026-10-05", ["Worldwide", "Canada"]
+    )
+
+    assert find_missing_countries(rows) == ["2026-09-28 missing countries: ['Canada']"]
+
+
+@mock.patch(COUNTRY_LIST, ["Worldwide", "Canada", "Bouvet Island"])
+def test_week_missing_only_few_legacy_weeks_country_passes() -> None:
+    """A week missing only one of COUNTRIES_IN_FEW_LEGACY_WEEKS passes."""
+    rows = country_rows("2026-09-28", ["Worldwide", "Canada"])
+
+    assert find_missing_countries(rows) == []
+
+
+@mock.patch(COUNTRY_LIST, ["Worldwide", "Canada"])
+def test_skipped_legacy_monday_passes_country_check() -> None:
+    """A legacy Monday with no rows at all passes the country check."""
+    rows = country_rows("2025-04-07", ["Worldwide", "Canada"]) + country_rows(
+        "2025-04-21", ["Worldwide", "Canada"]
+    )
+
+    assert find_missing_countries(rows) == []
+
+
+@mock.patch(COUNTRY_LIST, ["Worldwide", "Canada"])
+def test_find_errors_names_every_problem() -> None:
+    """One run reports every failed check together."""
+    rows = [
+        legacy_row(country_name="Worldwide"),
+        legacy_row(),
+        glean_row(date="2026-10-12", country_name="Worldwide", dau=None),
+        glean_row(date="2026-10-12"),
+    ]
+
+    assert find_errors(rows) == [
+        "Worldwide on 2026-10-12: no dau",
+        "Glean weeks missing: ['2026-10-05']",
+    ]

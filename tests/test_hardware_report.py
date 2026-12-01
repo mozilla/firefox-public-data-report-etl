@@ -1,3 +1,4 @@
+from datetime import date
 from unittest import mock
 
 from public_data_report.hardware_report import hardware_report
@@ -240,3 +241,33 @@ def test_upload_dryrun(mock_gcs):
 
     hardware_report.upload_data_gcs([], "", "", dryrun=False)
     assert mock_gcs.Client.call_count == 1
+
+
+FLASH_PERCENTAGES = {
+    "has_flash": {"True": 0.01, "False": 0.99},
+    "os": {"Windows_NT-10.0": 0.95, "Other": 0.05},
+}
+
+
+def test_drop_flash_keeps_earlier_weeks() -> None:
+    """A week before 2027-02-01 keeps its Flash figures."""
+    dropped = hardware_report.drop_flash(date(2027, 1, 25), FLASH_PERCENTAGES)
+
+    assert dropped == FLASH_PERCENTAGES
+
+
+def test_drop_flash_empties_from_first_week() -> None:
+    """The week of 2027-02-01 has an empty has_flash, and other dimensions stay."""
+    dropped = hardware_report.drop_flash(date(2027, 2, 1), FLASH_PERCENTAGES)
+
+    assert dropped["has_flash"] == {}
+    assert dropped["os"] == {"Windows_NT-10.0": 0.95, "Other": 0.05}
+    # Input isn't modified
+    assert FLASH_PERCENTAGES["has_flash"] == {"True": 0.01, "False": 0.99}
+
+
+def test_drop_flash_empties_later_weeks() -> None:
+    """A week after 2027-02-01 has an empty has_flash."""
+    dropped = hardware_report.drop_flash(date(2027, 2, 8), FLASH_PERCENTAGES)
+
+    assert dropped["has_flash"] == {}
