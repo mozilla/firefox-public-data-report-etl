@@ -44,7 +44,6 @@ def legacy_row(**overrides: Any) -> dict[str, Any]:
         "source": "legacy",
         "country_name": "Canada",
         "mau": 5000,
-        "dau": 1500,
         "mau_desktop": 3000,
         "mau_mobile": 2000,
         "avg_hours_usage_daily": Decimal("4.5"),
@@ -75,7 +74,6 @@ def glean_row(**overrides: Any) -> dict[str, Any]:
         "source": "glean",
         "country_name": "Canada",
         "mau": 5000,
-        "dau": 1500,
         "mau_desktop": 3000,
         "mau_mobile": 2000,
         "avg_hours_usage_daily": None,
@@ -124,11 +122,10 @@ def test_command_is_registered() -> None:
 
 
 def test_legacy_user_activity_metrics() -> None:
-    """A legacy week writes today's figures, with DAU next to MAU."""
+    """A legacy week writes today's figures."""
     assert get_user_activity_metrics(legacy_row()) == {
         "avg_intensity": 0.75,
         "MAU": 5000,
-        "DAU": 1500,
         "avg_daily_usage(hours)": 4.5,
         "pct_new_user": 6.25,
         "pct_latest_version": 75.0,
@@ -136,34 +133,25 @@ def test_legacy_user_activity_metrics() -> None:
 
 
 def test_glean_user_activity_metrics() -> None:
-    """A Glean week writes only MAU and DAU, leaving out the NULL figures."""
-    assert get_user_activity_metrics(glean_row()) == {"MAU": 5000, "DAU": 1500}
+    """A Glean week writes only MAU, leaving out the NULL figures."""
+    assert get_user_activity_metrics(glean_row()) == {"MAU": 5000}
 
 
-def test_legacy_row_without_dau() -> None:
-    """A legacy week whose dau is still NULL is written without DAU."""
-    assert "DAU" not in get_user_activity_metrics(legacy_row(dau=None))
-
-
-def test_glean_mau_below_threshold_hidden_with_dau() -> None:
-    """A Glean mau below MAU_THRESHOLD is left out, and its DAU with it."""
-    assert get_user_activity_metrics(glean_row(mau=999, dau=300)) == {}
+def test_glean_mau_below_threshold_hidden() -> None:
+    """A Glean mau below MAU_THRESHOLD is left out."""
+    assert get_user_activity_metrics(glean_row(mau=999)) == {}
 
 
 def test_glean_mau_at_threshold_shown() -> None:
     """A Glean mau equal to MAU_THRESHOLD is written."""
-    assert get_user_activity_metrics(glean_row(mau=1000, dau=300)) == {
-        "MAU": 1000,
-        "DAU": 300,
-    }
+    assert get_user_activity_metrics(glean_row(mau=1000)) == {"MAU": 1000}
 
 
 def test_legacy_mau_below_threshold_kept() -> None:
     """A legacy mau below MAU_THRESHOLD stays as published."""
-    metrics = get_user_activity_metrics(legacy_row(mau=999, dau=300))
+    metrics = get_user_activity_metrics(legacy_row(mau=999))
 
     assert metrics["MAU"] == 999
-    assert metrics["DAU"] == 300
 
 
 def test_legacy_web_usage_metrics() -> None:
@@ -198,7 +186,7 @@ def test_build_files_groups_by_country() -> None:
         "2026-09-28",
         "2026-10-05",
     ]
-    assert user_activity["Canada"][1]["metrics"] == {"MAU": 5000, "DAU": 1500}
+    assert user_activity["Canada"][1]["metrics"] == {"MAU": 5000}
 
 
 def test_complete_glean_worldwide_passes() -> None:
@@ -211,7 +199,6 @@ def test_complete_glean_worldwide_passes() -> None:
     [
         ({"top_locales": []}, "empty top_locales"),
         ({"mau": None}, "no mau"),
-        ({"dau": None}, "no dau"),
         ({"mau_desktop": 0}, "mau_desktop missing or 0"),
         ({"mau_mobile": 0}, "mau_mobile missing or 0"),
     ],
@@ -233,8 +220,8 @@ def test_incomplete_glean_worldwide_fails(
 def test_worldwide_check_reads_glean_worldwide_only() -> None:
     """This check reads only Glean Worldwide rows."""
     rows = [
-        legacy_row(country_name="Worldwide", top_locales=[], dau=None),
-        glean_row(top_locales=[], dau=None),
+        legacy_row(country_name="Worldwide", top_locales=[]),
+        glean_row(top_locales=[]),
     ]
 
     assert find_worldwide_errors(rows) == []
@@ -317,11 +304,11 @@ def test_find_errors_names_every_problem() -> None:
     rows = [
         legacy_row(country_name="Worldwide"),
         legacy_row(),
-        glean_row(date="2026-10-12", country_name="Worldwide", dau=None),
+        glean_row(date="2026-10-12", country_name="Worldwide", top_locales=[]),
         glean_row(date="2026-10-12"),
     ]
 
     assert find_errors(rows) == [
-        "Worldwide on 2026-10-12: no dau",
+        "Worldwide on 2026-10-12: empty top_locales",
         "Glean weeks missing: ['2026-10-05']",
     ]

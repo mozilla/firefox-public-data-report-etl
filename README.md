@@ -35,13 +35,13 @@ The job fails if any country in the list is missing from the input table, so nam
 
 ### User Activity with Glean
 The [Glean user activity job](public_data_report/user_activity_glean/user_activity_glean.py) reads weekly per-country metrics from the view [`telemetry.public_data_report_user_activity`](https://github.com/mozilla/bigquery-etl/tree/main/sql/moz-fx-data-shared-prod/telemetry/public_data_report_user_activity), which holds legacy weeks before a boundary date and Glean weeks from it, filters to the countries in the same allowlist as the user activity job, `USER_ACITVITY_COUNTRY_LIST`, and writes the same two files to its own path:
-* `fxhealth.json`: the User Activity figures, with `DAU` next to `MAU` on every week whose row has a `dau`. On Glean weeks, only `MAU` and `DAU` are written, since the other figures have no Glean source.
+* `fxhealth.json`: the User Activity figures. On Glean weeks, only `MAU` is written, since the other figures have no Glean source.
 * `webusage.json`: top locales, the percentage of users with an add-on, and top add-ons. On Glean weeks, the add-on percentage is left out, and top add-ons is written empty, since the view's Glean rows have no add-ons.
 
-On Glean weeks, the job leaves out a `MAU` below `MAU_THRESHOLD`, with its `DAU`, and a locale whose share is below `LOCALE_SHARE_CUTOFF`. Legacy weeks keep their published figures.
+On Glean weeks, the job leaves out a `MAU` below `MAU_THRESHOLD` and a locale whose share is below `LOCALE_SHARE_CUTOFF`. Legacy weeks keep their published figures.
 
 Before writing any files, the job fails if:
-* a Glean week's `Worldwide` row is missing top locales, `MAU` or `DAU`, or its Desktop or mobile MAU is missing or 0
+* a Glean week's `Worldwide` row is missing top locales or `MAU`, or its Desktop or mobile MAU is missing or 0
 * a Glean Monday is missing between the last legacy week and the latest Glean week
 * a week with rows is missing an allowlisted country, apart from `COUNTRIES_IN_FEW_LEGACY_WEEKS`, three that have a row in only a few legacy weeks
 

@@ -21,7 +21,7 @@ Row = Mapping[str, Any]
 GLEAN = "glean"
 
 # Placeholders until the data.firefox.com owners set the values.
-# On Glean weeks, a mau below this is left out of the files, with its dau.
+# On Glean weeks, a mau below this is left out of the files.
 MAU_THRESHOLD = 1000
 # On Glean weeks, a locale whose share is below this is left out of top languages.
 LOCALE_SHARE_CUTOFF = 0.01
@@ -39,7 +39,6 @@ QUERY = """
       source,
       country_name,
       mau,
-      dau,
       mau_desktop,
       mau_mobile,
       avg_hours_usage_daily,
@@ -80,8 +79,6 @@ def find_worldwide_errors(rows: Sequence[Row]) -> list[str]:
             problems.append("empty top_locales")
         if row["mau"] is None:
             problems.append("no mau")
-        if row["dau"] is None:
-            problems.append("no dau")
         if not row["mau_desktop"]:
             problems.append("mau_desktop missing or 0")
         if not row["mau_mobile"]:
@@ -160,8 +157,7 @@ def find_errors(rows: Sequence[Row]) -> list[str]:
 def get_user_activity_metrics(row: Row) -> dict[str, float]:
     """Build one week's fxhealth.json metrics for one country.
 
-    The four figures with no Glean source are written on legacy weeks only. DAU is
-    written only with its MAU, so a hidden MAU can't be estimated from it.
+    The four figures with no Glean source are written on legacy weeks only.
 
     Args:
         row: A row from the view.
@@ -178,8 +174,6 @@ def get_user_activity_metrics(row: Row) -> dict[str, float]:
         metrics["avg_intensity"] = float(row["intensity"])
     if is_mau_shown:
         metrics["MAU"] = row["mau"]
-        if row["dau"] is not None:
-            metrics["DAU"] = row["dau"]
     if is_legacy:
         metrics["avg_daily_usage(hours)"] = float(row["avg_hours_usage_daily"])
         metrics["pct_new_user"] = float(row["new_profile_rate"]) * 100
