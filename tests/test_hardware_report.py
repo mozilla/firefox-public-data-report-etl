@@ -140,7 +140,7 @@ def test_transform_dimensions(mock_device_map):
         ],
     }
 
-    transformed = hardware_report.transform_dimensions(test_data)
+    transformed = hardware_report.transform_dimensions(test_data, date(2026, 10, 19))
 
     transformed_expected = {
         "os": {"Windows_NT-10.0": 1, "Windows_NT-6.2": 5},
@@ -271,3 +271,47 @@ def test_drop_flash_empties_later_weeks() -> None:
     dropped = hardware_report.drop_flash(date(2027, 2, 8), FLASH_PERCENTAGES)
 
     assert dropped["has_flash"] == {}
+
+
+def test_os_name_for_arch_keeps_earlier_weeks() -> None:
+    """A week before 2027-02-01 passes the OS name and version, as published."""
+    os_value = hardware_report.os_name_for_arch("Windows_NT-10.0", date(2027, 1, 25))
+
+    assert os_value == "Windows_NT-10.0"
+
+
+def test_os_name_for_arch_uses_name_from_first_week() -> None:
+    """From the week of 2027-02-01, only the OS name is passed, and a missing OS stays None."""
+    assert hardware_report.os_name_for_arch("Windows_NT-10.0", date(2027, 2, 1)) == "Windows_NT"
+    assert hardware_report.os_name_for_arch("Darwin-23.4.0", date(2027, 2, 8)) == "Darwin"
+    assert hardware_report.os_name_for_arch(None, date(2027, 2, 1)) is None
+
+
+@mock.patch("public_data_report.hardware_report.hardware_report.build_device_map")
+def test_transform_dimensions_os_arch_wow64(mock_device_map) -> None:
+    """32-bit Firefox on 64-bit Windows counts as x86 before 2027-02-01 and x86-64 from it."""
+    mock_device_map.return_value = DEVICE_MAP_SAMPLE
+    test_data = {
+        "os": [],
+        "browser_arch": [],
+        "cpu_cores": [],
+        "cpu_vendor": [],
+        "resolution": [],
+        "memory_gb": [],
+        "has_flash": [],
+        "cpu_speed": [],
+        "gfx0_vendor_name": [],
+        "gfx0_model": [],
+        "os_arch": [
+            {"is_wow64": True, "os": "Windows_NT-10.0", "browser_arch": "x86", "client_count": 3},
+            {"is_wow64": False, "os": "Windows_NT-10.0", "browser_arch": "x86", "client_count": 2},
+            {"is_wow64": True, "os": "Darwin-23.4.0", "browser_arch": "x86", "client_count": 2},
+        ],
+    }
+
+    before = hardware_report.transform_dimensions(test_data, date(2027, 1, 25))
+    from_fix = hardware_report.transform_dimensions(test_data, date(2027, 2, 1))
+
+    assert before["os_arch"] == {"x86": 7}
+    # Only Windows WOW64 clients move; 32-bit clients elsewhere stay x86
+    assert from_fix["os_arch"] == {"x86-64": 3, "x86": 4}

@@ -18,6 +18,8 @@ The [hardware report job](public_data_report/hardware_report/hardware_report.py)
 
 From the week of 2027-02-01, `has_flash` is written to the output table as an empty list, so `hwsurvey-weekly.json` has no `hasFlash_` keys for those weeks, since Flash has no Glean source; earlier weeks keep their Flash figures.
 
+From the week of 2027-02-01, OS arch compares the OS name without its version, so 32-bit Firefox on 64-bit Windows, running under WOW64, counts as `x86-64`; earlier weeks keep their published figures, where it counts as `x86`.
+
 The whole output table is then exported to GCS as `hwsurvey-weekly.json`, along with a dated archive copy (`hwsurvey-weekly-YYYY-MM-DD.json`).
 Use `--past_weeks` to backfill multiple weeks and `--dry_run` to skip the GCS upload.
 
