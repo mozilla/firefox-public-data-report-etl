@@ -38,7 +38,7 @@ The [Glean user activity job](public_data_report/user_activity_glean/user_activi
 * `fxhealth.json`: the User Activity figures. On Glean weeks, only `MAU` is written, since the other figures have no Glean source.
 * `webusage.json`: top locales, the percentage of users with an add-on, and top add-ons. On Glean weeks, the add-on percentage is left out, and top add-ons is written empty, since the view's Glean rows have no add-ons.
 
-On Glean weeks, the job leaves out a `MAU` below `MAU_THRESHOLD` and a locale whose share is below `LOCALE_SHARE_CUTOFF`. Legacy weeks keep their published figures.
+On Glean weeks, the job leaves out a `MAU` below `MAU_THRESHOLD` and writes that country's top locales empty, and leaves out a locale whose share is below `LOCALE_SHARE_CUTOFF`. Legacy weeks keep their published figures.
 
 Before writing any files, the job fails if:
 * a Glean week's `Worldwide` row is missing top locales or `MAU`, or its Desktop or mobile MAU is missing or 0

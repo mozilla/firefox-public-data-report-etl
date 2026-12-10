@@ -172,6 +172,39 @@ def test_glean_web_usage_metrics() -> None:
     }
 
 
+def test_glean_locales_hidden_with_mau() -> None:
+    """A Glean week whose mau is below MAU_THRESHOLD writes empty top locales, so the
+    hidden MAU can't be worked out from the shares."""
+    assert get_web_usage_metrics(glean_row(mau=999))["locale"] == {}
+
+
+def test_glean_locales_shown_at_threshold() -> None:
+    """A Glean week whose mau equals MAU_THRESHOLD writes its top locales."""
+    assert get_web_usage_metrics(glean_row(mau=1000))["locale"] == {"en-US": 50.0}
+
+
+def test_legacy_locales_kept_below_threshold() -> None:
+    """A legacy week whose mau is below MAU_THRESHOLD keeps its published locales."""
+    assert get_web_usage_metrics(legacy_row(mau=999))["locale"] == {
+        "en-US": 50.0,
+        "fr": 0.390625,
+    }
+
+
+def test_legacy_null_mau_keeps_locales() -> None:
+    """A legacy week with no mau keeps its published locales."""
+    assert get_web_usage_metrics(legacy_row(mau=None))["locale"] == {
+        "en-US": 50.0,
+        "fr": 0.390625,
+    }
+
+
+def test_glean_null_mau_hidden() -> None:
+    """A Glean country with no mau writes no MAU and empty top locales."""
+    assert get_user_activity_metrics(glean_row(mau=None)) == {}
+    assert get_web_usage_metrics(glean_row(mau=None))["locale"] == {}
+
+
 def test_build_files_groups_by_country() -> None:
     """Each file is keyed by country name, with one entry per week in row order."""
     rows = [legacy_row(), glean_row()]

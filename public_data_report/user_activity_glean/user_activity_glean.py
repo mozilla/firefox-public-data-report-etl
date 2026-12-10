@@ -21,7 +21,8 @@ Row = Mapping[str, Any]
 GLEAN = "glean"
 
 # Placeholders until the data.firefox.com owners set the values.
-# On Glean weeks, a mau below this is left out of the files.
+# On Glean weeks, a mau below this is left out of the files, and the country's top
+# locales are written empty.
 MAU_THRESHOLD = 1000
 # On Glean weeks, a locale whose share is below this is left out of top languages.
 LOCALE_SHARE_CUTOFF = 0.01
@@ -154,6 +155,23 @@ def find_errors(rows: Sequence[Row]) -> list[str]:
     return errors + find_missing_countries(rows)
 
 
+def is_mau_shown(row: Row) -> bool:
+    """Say whether a week's MAU is written, so the figures that could reveal it go too.
+
+    Legacy weeks keep their published figures. On Glean weeks, a mau below
+    MAU_THRESHOLD is hidden.
+
+    Args:
+        row: A row from the view.
+
+    Returns:
+        True if the row's mau is written.
+    """
+    return row["mau"] is not None and (
+        row["source"] != GLEAN or row["mau"] >= MAU_THRESHOLD
+    )
+
+
 def get_user_activity_metrics(row: Row) -> dict[str, float]:
     """Build one week's fxhealth.json metrics for one country.
 
@@ -166,13 +184,10 @@ def get_user_activity_metrics(row: Row) -> dict[str, float]:
         The week's metrics, keyed by their fxhealth.json names.
     """
     is_legacy = row["source"] != GLEAN
-    is_mau_shown = row["mau"] is not None and (
-        is_legacy or row["mau"] >= MAU_THRESHOLD
-    )
     metrics: dict[str, float] = {}
     if is_legacy:
         metrics["avg_intensity"] = float(row["intensity"])
-    if is_mau_shown:
+    if is_mau_shown(row):
         metrics["MAU"] = row["mau"]
     if is_legacy:
         metrics["avg_daily_usage(hours)"] = float(row["avg_hours_usage_daily"])
@@ -187,7 +202,8 @@ def get_web_usage_metrics(row: Row) -> dict[str, Any]:
     top10addons is written on every week, empty on Glean weeks: ensemble-transposer
     reads a table metric on every week and fails on a missing one. pct_addon is
     written on legacy weeks only. On Glean weeks, a locale below LOCALE_SHARE_CUTOFF
-    is left out; legacy lists stay as published.
+    is left out, and top locales are written empty with a hidden MAU, so the MAU
+    can't be worked out from the shares; legacy lists stay as published.
 
     Args:
         row: A row from the view.
@@ -197,11 +213,15 @@ def get_web_usage_metrics(row: Row) -> dict[str, Any]:
     """
     is_legacy = row["source"] != GLEAN
     metrics: dict[str, Any] = {
-        "locale": {
-            locale["locale"]: locale["ratio"] * 100
-            for locale in row["top_locales"]
-            if is_legacy or locale["ratio"] >= LOCALE_SHARE_CUTOFF
-        },
+        "locale": (
+            {
+                locale["locale"]: locale["ratio"] * 100
+                for locale in row["top_locales"]
+                if is_legacy or locale["ratio"] >= LOCALE_SHARE_CUTOFF
+            }
+            if is_legacy or is_mau_shown(row)
+            else {}
+        ),
         "top10addons": {
             addon["addon_name"]: addon["ratio"] * 100 for addon in row["top_addons"]
         },
