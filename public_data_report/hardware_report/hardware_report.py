@@ -1,7 +1,7 @@
 import json
 import logging
 from collections import defaultdict
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Dict, Tuple, List, Any
 
 import click
@@ -116,6 +116,24 @@ def get_os_arch(browser_arch, os_name, is_wow64):
     return "x86"
 
 
+# The aggregates' os is the name and version, such as Windows_NT-10.0, so get_os_arch's
+# Windows_NT check never matched and is_wow64 was ignored. From this week, only the name is
+# passed, so 32-bit Firefox on 64-bit Windows counts as x86-64; earlier weeks stay as published.
+FIRST_WEEK_WITH_OS_NAME_FIX = date(2027, 2, 1)
+
+
+def os_name_for_arch(os_value, week):
+    """Return the OS value get_os_arch compares: the name alone from FIRST_WEEK_WITH_OS_NAME_FIX.
+
+    Args:
+        os_value: The aggregates' os, the name and version, such as "Windows_NT-10.0".
+        week: The week's first day, a Monday.
+    """
+    if week < FIRST_WEEK_WITH_OS_NAME_FIX or os_value is None:
+        return os_value
+    return os_value.split("-", 1)[0]
+
+
 def get_gpu_vendor_name(gpu_vendor_id):
     """Get the string name matching the provided vendor id.
 
@@ -219,11 +237,13 @@ def build_device_map():
 
 
 def transform_dimensions(
-    hardware_by_dimensions: Dict[str, List[Dict[str, Any]]]
+    hardware_by_dimensions: Dict[str, List[Dict[str, Any]]], week: date
 ) -> Dict[str, Dict[str, int]]:
     """Transform compound dimensions into the desired values.
 
     e.g. convert gfx0_vendor_id and gfx0_device_id into gfx0_model
+
+    week is the week's first day, a Monday, which sets how os_arch reads the OS.
 
     Returns a dict of {dimension_name: {value: client_count}}
     """
@@ -252,7 +272,11 @@ def transform_dimensions(
 
     for os_arch in hardware_by_dimensions["os_arch"]:
         os_arch_count[
-            get_os_arch(os_arch["browser_arch"], os_arch["os"], os_arch["is_wow64"])
+            get_os_arch(
+                os_arch["browser_arch"],
+                os_name_for_arch(os_arch["os"], week),
+                os_arch["is_wow64"],
+            )
         ] += os_arch["client_count"]
 
     for gfx_vendor in hardware_by_dimensions["gfx0_vendor_name"]:
@@ -297,6 +321,29 @@ def exclude_unreported_cpu_speed(
         if speed not in UNREPORTED_CPU_SPEED_KEYS
     }
     return {**transformed, "cpu_speed": reported}, sum(reported.values())
+
+
+# Flash has no Glean source, so from this week has_flash is written as an empty list.
+FIRST_WEEK_WITHOUT_FLASH = date(2027, 2, 1)
+
+
+def drop_flash(
+    week: date, percentages: Dict[str, Dict[str, float]]
+) -> Dict[str, Dict[str, float]]:
+    """Empty the has_flash dimension from FIRST_WEEK_WITHOUT_FLASH.
+
+    Earlier weeks keep their Flash figures, and other dimensions are unchanged.
+
+    Args:
+        week: The week's first day, a Monday.
+        percentages: Each dimension's share per value, from collapse_buckets.
+
+    Returns:
+        The percentages, with has_flash empty from FIRST_WEEK_WITHOUT_FLASH.
+    """
+    if week < FIRST_WEEK_WITHOUT_FLASH:
+        return percentages
+    return {**percentages, "has_flash": {}}
 
 
 def collapse_buckets(aggregated_data, count_threshold, sample_count, dimension_totals=None):
@@ -478,7 +525,7 @@ def main(date_from, input_bq_table, output_bq_table, gcs_bucket, gcs_path, past_
             bq_client, input_bq_table, batch_date_from, batch_date_to
         )
 
-        transformed = transform_dimensions(hardware_by_dimensions)
+        transformed = transform_dimensions(hardware_by_dimensions, batch_date_from)
 
         # CPU speed shares are out of clients that report a speed (see
         # exclude_unreported_cpu_speed); all other dimensions use every client.
@@ -501,6 +548,7 @@ def main(date_from, input_bq_table, output_bq_table, gcs_bucket, gcs_path, past_
             client_count,
             dimension_totals={"cpu_speed": cpu_speed_client_count},
         )
+        percentages = drop_flash(batch_date_from, percentages)
 
         # convert to bigquery row format
         for dimension in percentages:
