@@ -28,6 +28,8 @@ The [user activity job](public_data_report/user_activity/user_activity.py) reads
 * `fxhealth.json` (User Activity): MAU, average daily usage hours, average intensity, new profile rate, and latest version ratio.
 * `webusage.json` (Usage Behavior): top locales, percentage of users with an add-on, and top add-ons.
 
+With `--locale_in_fxhealth`, the job also writes each week's top locales into `fxhealth.json`, as in `webusage.json`. Without it, both files are as listed above.
+
 See the bigquery-etl query for how each metric is defined.
 
 The countries included in the report are set by `USER_ACITVITY_COUNTRY_LIST` in [`public_data_report/__init__.py`](public_data_report/__init__.py).
