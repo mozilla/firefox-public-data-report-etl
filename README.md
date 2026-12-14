@@ -16,6 +16,10 @@ The [hardware report job](public_data_report/hardware_report/hardware_report.py)
 2. Groups values with less than 1% of clients into an "Other" bucket (or "<os>-Other" for OS versions) and converts counts to ratios.
 3. Writes the result to the week's partition in the output table, [`telemetry_derived.public_data_report_hardware_v1`](https://github.com/mozilla/bigquery-etl/tree/main/sql/moz-fx-data-shared-prod/telemetry_derived/public_data_report_hardware_v1). The schema is defined in bigquery-etl but the table is only populated by this job.
 
+From the week of 2027-02-01, `has_flash` is written to the output table as an empty list, so `hwsurvey-weekly.json` has no `hasFlash_` keys for those weeks, since Flash has no Glean source; earlier weeks keep their Flash figures.
+
+From the week of 2027-02-01, OS arch compares the OS name without its version, so 32-bit Firefox on 64-bit Windows, running under WOW64, counts as `x86-64`; earlier weeks keep their published figures, where it counts as `x86`.
+
 The whole output table is then exported to GCS as `hwsurvey-weekly.json`, along with a dated archive copy (`hwsurvey-weekly-YYYY-MM-DD.json`).
 Use `--past_weeks` to backfill multiple weeks and `--dry_run` to skip the GCS upload.
 
@@ -28,6 +32,18 @@ See the bigquery-etl query for how each metric is defined.
 
 The countries included in the report are set by `USER_ACITVITY_COUNTRY_LIST` in [`public_data_report/__init__.py`](public_data_report/__init__.py).
 The job fails if any country in the list is missing from the input table, so names in the list must match the `country_name` values produced by the query.
+
+### User Activity with Glean
+The [Glean user activity job](public_data_report/user_activity_glean/user_activity_glean.py) reads weekly per-country metrics from the view [`telemetry.public_data_report_user_activity`](https://github.com/mozilla/bigquery-etl/tree/main/sql/moz-fx-data-shared-prod/telemetry/public_data_report_user_activity), which holds legacy weeks before a boundary date and Glean weeks from it, filters to the countries in the same allowlist as the user activity job, `USER_ACITVITY_COUNTRY_LIST`, and writes the same two files to its own path:
+* `fxhealth.json`: the User Activity figures. On Glean weeks, only `MAU` is written, since the other figures have no Glean source.
+* `webusage.json`: top locales, the percentage of users with an add-on, and top add-ons. On Glean weeks, the add-on percentage is left out, and top add-ons is written empty, since the view's Glean rows have no add-ons.
+
+On Glean weeks, the job leaves out a `MAU` below `MAU_THRESHOLD` and writes that country's top locales empty, and leaves out a locale whose share is below `LOCALE_SHARE_CUTOFF`. Legacy weeks keep their published figures.
+
+Before writing any files, the job fails if:
+* a Glean week's `Worldwide` row is missing top locales or `MAU`, or its Desktop or mobile MAU is missing or 0
+* a Glean Monday is missing between the last legacy week and the latest Glean week
+* a week with rows is missing an allowlisted country, apart from `COUNTRIES_IN_FEW_LEGACY_WEEKS`, three that have a row in only a few legacy weeks
 
 ### Annotations
 The [annotations job](public_data_report/annotations/annotations.py) exports chart annotations to GCS:
@@ -57,6 +73,11 @@ python -m public_data_report.cli user_activity \
     --bq_table moz-fx-data-shared-prod.telemetry_derived.public_data_report_user_activity_v1 \
     --gcs_bucket YOUR_BUCKET \
     --gcs_path public-data-report-dev/user_activity
+
+python -m public_data_report.cli user_activity_glean \
+    --bq_table moz-fx-data-shared-prod.telemetry.public_data_report_user_activity \
+    --gcs_bucket YOUR_BUCKET \
+    --gcs_path public-data-report-dev/user_activity_glean
 
 python -m public_data_report.cli hardware_report \
     --date_from 2026-10-19 \
