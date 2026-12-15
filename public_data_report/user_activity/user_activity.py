@@ -18,13 +18,7 @@ logger = logging.getLogger(__name__)
 )
 @click.option("--gcs_bucket", required=True, help="GCS bucket for exporting data")
 @click.option("--gcs_path", required=True, help="GCS path for exporting data")
-@click.option(
-    "--locale_in_fxhealth",
-    is_flag=True,
-    default=False,
-    help="Also write each week's top locales into fxhealth.json",
-)
-def main(bq_table, gcs_bucket, gcs_path, locale_in_fxhealth):
+def main(bq_table, gcs_bucket, gcs_path):
     """Export User Activity aggregated table to GCS"""
 
     logger.info(f"Starting export from {bq_table} to {gcs_bucket}/{gcs_path}")
@@ -70,14 +64,14 @@ def main(bq_table, gcs_bucket, gcs_path, locale_in_fxhealth):
                     "avg_daily_usage(hours)": float(row.avg_hours_usage_daily),
                     "pct_new_user": float(row.new_profile_rate) * 100,
                     "pct_latest_version": float(row.latest_version_ratio) * 100,
+                    # The same top locales as webusage.json, for the User Activity
+                    # page's Top Languages chart.
+                    "locale": {
+                        locale["locale"]: locale["ratio"] * 100 for locale in row["top_locales"]
+                    },
                 },
             }
         )
-        # Without the flag, fxhealth.json stays as the current site reads it.
-        if locale_in_fxhealth:
-            user_activity_metrics[row.country_name][-1]["metrics"]["locale"] = {
-                locale["locale"]: locale["ratio"] * 100 for locale in row["top_locales"]
-            }
         web_usage_metrics[row.country_name].append(
             {
                 "date": row.date,

@@ -25,10 +25,8 @@ Use `--past_weeks` to backfill multiple weeks and `--dry_run` to skip the GCS up
 
 ### User Activity
 The [user activity job](public_data_report/user_activity/user_activity.py) reads weekly per-country metrics from [`telemetry_derived.public_data_report_user_activity_v1`](https://github.com/mozilla/bigquery-etl/blob/main/sql/moz-fx-data-shared-prod/telemetry_derived/public_data_report_user_activity_v1/query.sql), filters to the countries in the allowlist, and exports two files to GCS:
-* `fxhealth.json` (User Activity): MAU, average daily usage hours, average intensity, new profile rate, and latest version ratio.
+* `fxhealth.json` (User Activity): MAU, average daily usage hours, average intensity, new profile rate, latest version ratio, and top locales, as in `webusage.json`.
 * `webusage.json` (Usage Behavior): top locales, percentage of users with an add-on, and top add-ons.
-
-With `--locale_in_fxhealth`, the job also writes each week's top locales into `fxhealth.json`, as in `webusage.json`. Without it, both files are as listed above.
 
 See the bigquery-etl query for how each metric is defined.
 

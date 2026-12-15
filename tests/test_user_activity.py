@@ -46,15 +46,20 @@ FXHEALTH_METRICS = {
     "pct_latest_version": 50.0,
 }
 
-# Without the flag, fxhealth.json must stay as the current site reads it.
+# Each week has its own row's locale, the same as in webusage.json.
 EXPECTED_FXHEALTH = {
     "Germany": [
-        {"date": "2026-11-23", "metrics": FXHEALTH_METRICS},
-        {"date": "2026-11-30", "metrics": FXHEALTH_METRICS},
+        {
+            "date": "2026-11-23",
+            "metrics": {**FXHEALTH_METRICS, "locale": {"de": 75.0, "en-US": 12.5}},
+        },
+        {
+            "date": "2026-11-30",
+            "metrics": {**FXHEALTH_METRICS, "locale": {"de": 50.0, "fr": 25.0}},
+        },
     ]
 }
 
-# webusage.json, the same with or without the flag.
 EXPECTED_WEBUSAGE = {
     "Germany": [
         {
@@ -102,11 +107,8 @@ class FakeBlob:
         self.uploads[self.name.split("/")[-1]] = json.loads(data)
 
 
-def run_export(*flags: str) -> dict[str, Any]:
+def run_export() -> dict[str, Any]:
     """Run the user_activity command on two fake weeks, with fake BigQuery and GCS.
-
-    Args:
-        *flags (str): Extra command-line flags, such as "--locale_in_fxhealth".
 
     Returns:
         dict[str, Any]: Each uploaded file's JSON, keyed by file name.
@@ -138,7 +140,6 @@ def run_export(*flags: str) -> dict[str, Any]:
                 "bucket",
                 "--gcs_path",
                 "public-data-report/user_activity",
-                *flags,
             ],
             catch_exceptions=False,
         )
@@ -146,27 +147,9 @@ def run_export(*flags: str) -> dict[str, Any]:
     return uploads
 
 
-def test_without_flag() -> None:
-    """Without the flag, fxhealth.json is unchanged, as the current site reads it."""
-    uploads_without_flag = run_export()
+def test_files() -> None:
+    """fxhealth.json gets each week's top locales, and webusage.json is unchanged."""
+    uploads = run_export()
 
-    assert uploads_without_flag["fxhealth.json"] == EXPECTED_FXHEALTH
-
-
-def test_with_flag() -> None:
-    """With the flag, fxhealth.json also gets webusage.json's locale, nothing else."""
-    uploads_with_flag = run_export("--locale_in_fxhealth")
-
-    # The command also writes webusage.json; the flag must not change it.
-    assert uploads_with_flag["webusage.json"] == EXPECTED_WEBUSAGE
-
-    fxhealth_weeks = uploads_with_flag["fxhealth.json"]["Germany"]
-    webusage_weeks = EXPECTED_WEBUSAGE["Germany"]
-    weeks = zip(fxhealth_weeks, webusage_weeks, strict=True)
-    for fxhealth_week, webusage_week in weeks:
-        assert fxhealth_week["metrics"]["locale"] == webusage_week["metrics"]["locale"]
-
-    # The rest must match the no-flag file, so the flag only adds locale.
-    for fxhealth_week in fxhealth_weeks:
-        del fxhealth_week["metrics"]["locale"]
-    assert uploads_with_flag["fxhealth.json"] == EXPECTED_FXHEALTH
+    assert uploads["fxhealth.json"] == EXPECTED_FXHEALTH
+    assert uploads["webusage.json"] == EXPECTED_WEBUSAGE
