@@ -172,10 +172,34 @@ def is_mau_shown(row: Row) -> bool:
     )
 
 
-def get_user_activity_metrics(row: Row) -> dict[str, float]:
+def get_locale_metric(row: Row) -> dict[str, float]:
+    """Build one week's top locales, shared by both files so they always match.
+
+    On Glean weeks, a locale below LOCALE_SHARE_CUTOFF is left out, and top locales
+    are written empty with a hidden MAU, so the MAU can't be worked out from the
+    shares; legacy lists stay as published.
+
+    Args:
+        row: A row from the view.
+
+    Returns:
+        Each locale's share as a percent, keyed by locale code.
+    """
+    is_legacy = row["source"] != GLEAN
+    locales: dict[str, float] = {}
+    if is_legacy or is_mau_shown(row):
+        for locale in row["top_locales"]:
+            if is_legacy or locale["ratio"] >= LOCALE_SHARE_CUTOFF:
+                locales[locale["locale"]] = locale["ratio"] * 100
+    return locales
+
+
+def get_user_activity_metrics(row: Row) -> dict[str, Any]:
     """Build one week's fxhealth.json metrics for one country.
 
-    The four figures with no Glean source are written on legacy weeks only.
+    The four figures with no Glean source are written on legacy weeks only. Top
+    locales are written on every week, for the User Activity page's Top Languages
+    chart, the same as in webusage.json.
 
     Args:
         row: A row from the view.
@@ -184,7 +208,7 @@ def get_user_activity_metrics(row: Row) -> dict[str, float]:
         The week's metrics, keyed by their fxhealth.json names.
     """
     is_legacy = row["source"] != GLEAN
-    metrics: dict[str, float] = {}
+    metrics: dict[str, Any] = {}
     if is_legacy:
         metrics["avg_intensity"] = float(row["intensity"])
     if is_mau_shown(row):
@@ -193,6 +217,7 @@ def get_user_activity_metrics(row: Row) -> dict[str, float]:
         metrics["avg_daily_usage(hours)"] = float(row["avg_hours_usage_daily"])
         metrics["pct_new_user"] = float(row["new_profile_rate"]) * 100
         metrics["pct_latest_version"] = float(row["latest_version_ratio"]) * 100
+    metrics["locale"] = get_locale_metric(row)
     return metrics
 
 
@@ -201,9 +226,7 @@ def get_web_usage_metrics(row: Row) -> dict[str, Any]:
 
     top10addons is written on every week, empty on Glean weeks: ensemble-transposer
     reads a table metric on every week and fails on a missing one. pct_addon is
-    written on legacy weeks only. On Glean weeks, a locale below LOCALE_SHARE_CUTOFF
-    is left out, and top locales are written empty with a hidden MAU, so the MAU
-    can't be worked out from the shares; legacy lists stay as published.
+    written on legacy weeks only. Top locales come from get_locale_metric.
 
     Args:
         row: A row from the view.
@@ -213,15 +236,7 @@ def get_web_usage_metrics(row: Row) -> dict[str, Any]:
     """
     is_legacy = row["source"] != GLEAN
     metrics: dict[str, Any] = {
-        "locale": (
-            {
-                locale["locale"]: locale["ratio"] * 100
-                for locale in row["top_locales"]
-                if is_legacy or locale["ratio"] >= LOCALE_SHARE_CUTOFF
-            }
-            if is_legacy or is_mau_shown(row)
-            else {}
-        ),
+        "locale": get_locale_metric(row),
         "top10addons": {
             addon["addon_name"]: addon["ratio"] * 100 for addon in row["top_addons"]
         },

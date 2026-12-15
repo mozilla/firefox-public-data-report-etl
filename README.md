@@ -35,7 +35,7 @@ The job fails if any country in the list is missing from the input table, so nam
 
 ### User Activity with Glean
 The [Glean user activity job](public_data_report/user_activity_glean/user_activity_glean.py) reads weekly per-country metrics from the view [`telemetry.public_data_report_user_activity`](https://github.com/mozilla/bigquery-etl/tree/main/sql/moz-fx-data-shared-prod/telemetry/public_data_report_user_activity), which holds legacy weeks before a boundary date and Glean weeks from it, filters to the countries in the same allowlist as the user activity job, `USER_ACITVITY_COUNTRY_LIST`, and writes the same two files to its own path:
-* `fxhealth.json`: the User Activity figures. On Glean weeks, only `MAU` is written, since the other figures have no Glean source.
+* `fxhealth.json`: the User Activity figures, plus top locales on every week, the same as in `webusage.json`, for the User Activity page's Top Languages chart. On Glean weeks, only `MAU` and top locales are written, since the other figures have no Glean source.
 * `webusage.json`: top locales, the percentage of users with an add-on, and top add-ons. On Glean weeks, the add-on percentage is left out, and top add-ons is written empty, since the view's Glean rows have no add-ons.
 
 On Glean weeks, the job leaves out a `MAU` below `MAU_THRESHOLD` and writes that country's top locales empty, and leaves out a locale whose share is below `LOCALE_SHARE_CUTOFF`. Legacy weeks keep their published figures.
