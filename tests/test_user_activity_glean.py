@@ -122,29 +122,36 @@ def test_command_is_registered() -> None:
 
 
 def test_legacy_user_activity_metrics() -> None:
-    """A legacy week writes today's figures."""
+    """A legacy week writes the current figures, plus its published top locales."""
     assert get_user_activity_metrics(legacy_row()) == {
         "avg_intensity": 0.75,
         "MAU": 5000,
         "avg_daily_usage(hours)": 4.5,
         "pct_new_user": 6.25,
         "pct_latest_version": 75.0,
+        "locale": {"en-US": 50.0, "fr": 0.390625},
     }
 
 
 def test_glean_user_activity_metrics() -> None:
-    """A Glean week writes only MAU, leaving out the NULL figures."""
-    assert get_user_activity_metrics(glean_row()) == {"MAU": 5000}
+    """A Glean week writes only MAU and top locales, leaving out the NULL figures."""
+    assert get_user_activity_metrics(glean_row()) == {
+        "MAU": 5000,
+        "locale": {"en-US": 50.0},
+    }
 
 
 def test_glean_mau_below_threshold_hidden() -> None:
-    """A Glean mau below MAU_THRESHOLD is left out."""
-    assert get_user_activity_metrics(glean_row(mau=999)) == {}
+    """A Glean mau below MAU_THRESHOLD is left out, and top locales are empty."""
+    assert get_user_activity_metrics(glean_row(mau=999)) == {"locale": {}}
 
 
 def test_glean_mau_at_threshold_shown() -> None:
     """A Glean mau equal to MAU_THRESHOLD is written."""
-    assert get_user_activity_metrics(glean_row(mau=1000)) == {"MAU": 1000}
+    assert get_user_activity_metrics(glean_row(mau=1000)) == {
+        "MAU": 1000,
+        "locale": {"en-US": 50.0},
+    }
 
 
 def test_legacy_mau_below_threshold_kept() -> None:
@@ -173,36 +180,57 @@ def test_glean_web_usage_metrics() -> None:
 
 
 def test_glean_locales_hidden_with_mau() -> None:
-    """A Glean week whose mau is below MAU_THRESHOLD writes empty top locales, so the
-    hidden MAU can't be worked out from the shares."""
+    """A Glean week whose mau is below MAU_THRESHOLD writes empty top locales in both
+    files, so the hidden MAU can't be worked out from the shares."""
     assert get_web_usage_metrics(glean_row(mau=999))["locale"] == {}
+    assert get_user_activity_metrics(glean_row(mau=999))["locale"] == {}
 
 
 def test_glean_locales_shown_at_threshold() -> None:
-    """A Glean week whose mau equals MAU_THRESHOLD writes its top locales."""
-    assert get_web_usage_metrics(glean_row(mau=1000))["locale"] == {"en-US": 50.0}
+    """At MAU_THRESHOLD, a Glean week writes its top locales in both files."""
+    expected = {"en-US": 50.0}
+
+    assert get_web_usage_metrics(glean_row(mau=1000))["locale"] == expected
+    assert get_user_activity_metrics(glean_row(mau=1000))["locale"] == expected
 
 
 def test_legacy_locales_kept_below_threshold() -> None:
-    """A legacy week whose mau is below MAU_THRESHOLD keeps its published locales."""
-    assert get_web_usage_metrics(legacy_row(mau=999))["locale"] == {
-        "en-US": 50.0,
-        "fr": 0.390625,
-    }
+    """A legacy week whose mau is below MAU_THRESHOLD keeps its published locales, in
+    both files."""
+    expected = {"en-US": 50.0, "fr": 0.390625}
+
+    assert get_web_usage_metrics(legacy_row(mau=999))["locale"] == expected
+    assert get_user_activity_metrics(legacy_row(mau=999))["locale"] == expected
 
 
 def test_legacy_null_mau_keeps_locales() -> None:
-    """A legacy week with no mau keeps its published locales."""
-    assert get_web_usage_metrics(legacy_row(mau=None))["locale"] == {
-        "en-US": 50.0,
-        "fr": 0.390625,
-    }
+    """A legacy week with no mau keeps its published locales, in both files."""
+    expected = {"en-US": 50.0, "fr": 0.390625}
+
+    assert get_web_usage_metrics(legacy_row(mau=None))["locale"] == expected
+    assert get_user_activity_metrics(legacy_row(mau=None))["locale"] == expected
 
 
 def test_glean_null_mau_hidden() -> None:
     """A Glean country with no mau writes no MAU and empty top locales."""
-    assert get_user_activity_metrics(glean_row(mau=None)) == {}
+    assert get_user_activity_metrics(glean_row(mau=None)) == {"locale": {}}
     assert get_web_usage_metrics(glean_row(mau=None))["locale"] == {}
+
+
+@pytest.mark.parametrize(
+    "row",
+    [legacy_row(), glean_row(), glean_row(mau=999)],
+    ids=["legacy", "glean", "glean_hidden_mau"],
+)
+def test_locale_same_in_both_files(row: dict[str, Any]) -> None:
+    """fxhealth.json and webusage.json get the same top locales, hidden or not.
+
+    Args:
+        row: A legacy week, a Glean week, or a Glean week with a hidden MAU.
+    """
+    user_activity_locale = get_user_activity_metrics(row)["locale"]
+
+    assert user_activity_locale == get_web_usage_metrics(row)["locale"]
 
 
 def test_build_files_groups_by_country() -> None:
@@ -219,7 +247,10 @@ def test_build_files_groups_by_country() -> None:
         "2026-09-28",
         "2026-10-05",
     ]
-    assert user_activity["Canada"][1]["metrics"] == {"MAU": 5000}
+    assert user_activity["Canada"][1]["metrics"] == {
+        "MAU": 5000,
+        "locale": {"en-US": 50.0},
+    }
 
 
 def test_complete_glean_worldwide_passes() -> None:
