@@ -1,5 +1,6 @@
 """Unit tests for the user_activity_glean export."""
 
+from collections.abc import Iterator
 from decimal import Decimal
 from typing import Any
 from unittest import mock
@@ -21,6 +22,14 @@ from public_data_report.user_activity_glean.user_activity_glean import (
 COUNTRY_LIST = (
     "public_data_report.user_activity_glean.user_activity_glean"
     ".USER_ACITVITY_COUNTRY_LIST"
+)
+MAU_THRESHOLD = (
+    "public_data_report.user_activity_glean.user_activity_glean"
+    ".MAU_THRESHOLD"
+)
+LOCALE_SHARE_CUTOFF = (
+    "public_data_report.user_activity_glean.user_activity_glean"
+    ".LOCALE_SHARE_CUTOFF"
 )
 
 # Ratios are powers of two, so the * 100 in the export gives exact floats.
@@ -114,6 +123,20 @@ def country_rows(week: str, countries: list[str]) -> list[dict[str, str]]:
     return [{"date": week, "country_name": country} for country in countries]
 
 
+@pytest.fixture
+def suppression() -> Iterator[None]:
+    """Turn on suppression, at a 1000 MAU and a 1% locale share, for the hiding tests.
+
+    The real values are 0, so nothing is hidden; these tests check the hiding still
+    works if the data.firefox.com owners ask for values.
+
+    Yields:
+        Nothing; the real values are restored after the test.
+    """
+    with mock.patch(MAU_THRESHOLD, 1000), mock.patch(LOCALE_SHARE_CUTOFF, 0.01):
+        yield
+
+
 def test_command_is_registered() -> None:
     """user_activity_glean runs through cli.py, as the Airflow task runs it."""
     result = CliRunner().invoke(entry_point, ["user_activity_glean", "--help"])
@@ -137,15 +160,27 @@ def test_glean_user_activity_metrics() -> None:
     """A Glean week writes only MAU and top locales, leaving out the NULL figures."""
     assert get_user_activity_metrics(glean_row()) == {
         "MAU": 5000,
-        "locale": {"en-US": 50.0},
+        "locale": {"en-US": 50.0, "fr": 0.390625},
     }
 
 
+def test_no_suppression_by_default() -> None:
+    """With MAU_THRESHOLD and LOCALE_SHARE_CUTOFF at 0, a Glean week hides nothing, in
+    both files."""
+    row = glean_row(mau=1)
+    expected_locale = {"en-US": 50.0, "fr": 0.390625}
+
+    assert get_user_activity_metrics(row) == {"MAU": 1, "locale": expected_locale}
+    assert get_web_usage_metrics(row)["locale"] == expected_locale
+
+
+@pytest.mark.usefixtures("suppression")
 def test_glean_mau_below_threshold_hidden() -> None:
     """A Glean mau below MAU_THRESHOLD is left out, and top locales are empty."""
     assert get_user_activity_metrics(glean_row(mau=999)) == {"locale": {}}
 
 
+@pytest.mark.usefixtures("suppression")
 def test_glean_mau_at_threshold_shown() -> None:
     """A Glean mau equal to MAU_THRESHOLD is written."""
     assert get_user_activity_metrics(glean_row(mau=1000)) == {
@@ -154,6 +189,7 @@ def test_glean_mau_at_threshold_shown() -> None:
     }
 
 
+@pytest.mark.usefixtures("suppression")
 def test_legacy_mau_below_threshold_kept() -> None:
     """A legacy mau below MAU_THRESHOLD stays as published."""
     metrics = get_user_activity_metrics(legacy_row(mau=999))
@@ -161,6 +197,7 @@ def test_legacy_mau_below_threshold_kept() -> None:
     assert metrics["MAU"] == 999
 
 
+@pytest.mark.usefixtures("suppression")
 def test_legacy_web_usage_metrics() -> None:
     """A legacy week writes today's figures, keeping a locale under the cutoff."""
     assert get_web_usage_metrics(legacy_row()) == {
@@ -170,6 +207,7 @@ def test_legacy_web_usage_metrics() -> None:
     }
 
 
+@pytest.mark.usefixtures("suppression")
 def test_glean_web_usage_metrics() -> None:
     """A Glean week leaves out a locale under the cutoff and pct_addon, and writes an
     empty top10addons, since ensemble-transposer reads a table metric on every week."""
@@ -179,6 +217,7 @@ def test_glean_web_usage_metrics() -> None:
     }
 
 
+@pytest.mark.usefixtures("suppression")
 def test_glean_locales_hidden_with_mau() -> None:
     """A Glean week whose mau is below MAU_THRESHOLD writes empty top locales in both
     files, so the hidden MAU can't be worked out from the shares."""
@@ -186,6 +225,7 @@ def test_glean_locales_hidden_with_mau() -> None:
     assert get_user_activity_metrics(glean_row(mau=999))["locale"] == {}
 
 
+@pytest.mark.usefixtures("suppression")
 def test_glean_locales_shown_at_threshold() -> None:
     """At MAU_THRESHOLD, a Glean week writes its top locales in both files."""
     expected = {"en-US": 50.0}
@@ -194,6 +234,7 @@ def test_glean_locales_shown_at_threshold() -> None:
     assert get_user_activity_metrics(glean_row(mau=1000))["locale"] == expected
 
 
+@pytest.mark.usefixtures("suppression")
 def test_legacy_locales_kept_below_threshold() -> None:
     """A legacy week whose mau is below MAU_THRESHOLD keeps its published locales, in
     both files."""
@@ -217,6 +258,7 @@ def test_glean_null_mau_hidden() -> None:
     assert get_web_usage_metrics(glean_row(mau=None))["locale"] == {}
 
 
+@pytest.mark.usefixtures("suppression")
 @pytest.mark.parametrize(
     "row",
     [legacy_row(), glean_row(), glean_row(mau=999)],
@@ -249,7 +291,7 @@ def test_build_files_groups_by_country() -> None:
     ]
     assert user_activity["Canada"][1]["metrics"] == {
         "MAU": 5000,
-        "locale": {"en-US": 50.0},
+        "locale": {"en-US": 50.0, "fr": 0.390625},
     }
 
 

@@ -20,12 +20,12 @@ Row = Mapping[str, Any]
 
 GLEAN = "glean"
 
-# Placeholders until the data.firefox.com owners set the values.
-# On Glean weeks, a mau below this is left out of the files, and the country's top
+# Small-count suppression on Glean weeks; both are 0, so none, as on the legacy site.
+# On Glean weeks, a MAU below this is left out of the files, and the country's top
 # locales are written empty.
-MAU_THRESHOLD = 1000
+MAU_THRESHOLD = 0
 # On Glean weeks, a locale whose share is below this is left out of top languages.
-LOCALE_SHARE_CUTOFF = 0.01
+LOCALE_SHARE_CUTOFF = 0
 
 # Allowlisted names with a row in only a few legacy weeks.
 COUNTRIES_IN_FEW_LEGACY_WEEKS = {
