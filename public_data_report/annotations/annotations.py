@@ -26,6 +26,12 @@ DEFAULT_USAGE_ANNOTATIONS = [
     {"annotation": {"pct_addon": "data deleted (addons outage)"}, "date": "2019-05-05"},
 ]
 
+# The note at the switch to Glean data, on every country's User Activity MAU chart
+GLEAN_SWITCH_ANNOTATION = {
+    "annotation": {"MAU": "Switched to Glean data"},
+    "date": "2027-02-01",
+}
+
 
 def get_fxhealth_annotations(date_to: datetime.datetime) -> str:
     """Return JSON string of annotations for Firefox versions per country."""
@@ -74,7 +80,9 @@ def get_fxhealth_annotations(date_to: datetime.datetime) -> str:
     query_job = client.query(QUERY)
     rows = query_job.result()
 
-    fxhealth_annotations = {country: [] for country in USER_ACITVITY_COUNTRY_LIST}
+    fxhealth_annotations = {
+        country: [GLEAN_SWITCH_ANNOTATION] for country in USER_ACITVITY_COUNTRY_LIST
+    }
     for row in rows:
         for country in USER_ACITVITY_COUNTRY_LIST:
             fxhealth_annotations[country].append(

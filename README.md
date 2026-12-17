@@ -47,7 +47,7 @@ Before writing any files, the job fails if:
 
 ### Annotations
 The [annotations job](public_data_report/annotations/annotations.py) exports chart annotations to GCS:
-* `annotations_fxhealth.json`: Firefox major release dates for every country, queried from `telemetry.buildhub2`.
+* `annotations_fxhealth.json`: Firefox major release dates for every country, queried from `telemetry.buildhub2`, and the 2027-02-01 note on `MAU` for the switch to Glean data.
 * `annotations_webusage.json`: [static annotations](public_data_report/annotations/static/annotations_webusage.json) plus default annotations added to every country.
 * `annotations_hardware.json`: [static annotations](public_data_report/annotations/static/annotations_hardware.json) copied as-is.
 

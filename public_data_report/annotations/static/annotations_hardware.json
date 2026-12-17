@@ -20,6 +20,21 @@
         "browserArch": "64-bit updates unthrottled on Win7+ for 2GB+ users"
       },
       "date": "2017-10-22"
+    },
+    {
+      "annotation": {
+        "browserArch": "Firefox 140+: counted from Glean",
+        "cpuCores": "Firefox 140+: counted from Glean",
+        "cpuSpeed": "Firefox 140+: counted from Glean",
+        "cpuVendor": "Firefox 140+: counted from Glean",
+        "gpuModel": "Firefox 140+: counted from Glean",
+        "gpuVendor": "Firefox 140+: counted from Glean",
+        "osArch": "Firefox 140+: counted from Glean; all versions: 32-bit Firefox on 64-bit Windows counted as 64-bit",
+        "osName": "Firefox 140+: counted from Glean",
+        "ram": "Firefox 140+: counted from Glean",
+        "resolution": "Firefox 140+: counted from Glean"
+      },
+      "date": "2027-02-01"
     }
   ]
 }
